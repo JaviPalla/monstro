@@ -167,4 +167,15 @@ assert.deepStrictEqual(parseCitations("Va con openhealthcareapi!881 y https://gl
   assert.ok(!mrInProduction({ mergeSha: "b4", commits: [] }, ctx));
 }
 
+// Contexto cacheado: lo mergeado después de calcularlo no está en `missing` y aun así no está desplegado.
+{
+  const { mrInProduction, ctxFor } = require("../src/validation-rules");
+  const ctx = { missing: new Set(["viejo"]), cherried: ["c0ffee"], deployedTitles: new Set(["a@x|rebaseado"]), at: "2026-12-01T10:00:00.000Z" };
+  const nueva = { mergeSha: "m1", commits: [{ id: "nuevo", title: "feat: algo", author_email: "a@x" }] };
+  assert.ok(mrInProduction(nueva, ctxFor(ctx, "2026-11-30T09:00:00Z")), "antes del contexto: manda missing");
+  assert.ok(!mrInProduction(nueva, ctxFor(ctx, "2026-12-01T11:00:00Z")), "después: no está en prod");
+  assert.ok(mrInProduction({ mergeSha: "c0ffee12", commits: [] }, ctxFor(ctx, "2026-12-01T11:00:00Z")), "salvo cherry-pick");
+  assert.ok(mrInProduction({ mergeSha: "m2", commits: [{ id: "x", title: "rebaseado", author_email: "a@x" }] }, ctxFor(ctx, "2026-12-01T12:00:00+01:00")), "o mismo cambio rebaseado");
+}
+
 console.log("test-validation: ok");

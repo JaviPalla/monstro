@@ -95,6 +95,13 @@ function mrInProduction(mr, { missing, cherried, deployedTitles }) {
   return commits.length > 0 && commits.every((c) => !missing.has(c.id) || picked(c.id) || deployedTitles.has(`${c.author_email}|${c.title}`));
 }
 
+// Contexto de producción cacheado (`at` = cuándo se calculó) para una MR mergeada en `mergedAt`. Si se mergeó
+// después, sus commits no podían estar en `missing` (development ha crecido desde entonces): todos cuentan como
+// no desplegados salvo por cherry-pick o mismo cambio rebaseado. La tag es la misma: si no, la clave cambiaría.
+function ctxFor(ctx, mergedAt) {
+  return Date.parse(mergedAt) > Date.parse(ctx.at) ? { ...ctx, missing: { has: () => true } } : ctx;
+}
+
 /** Los shas de origen de los cherry-picks (`-x`) citados en unos mensajes de commit. */
 function cherryOrigins(messages) {
   return messages.flatMap((msg) => [...String(msg || "").matchAll(/cherry picked from commit ([0-9a-f]{7,40})/g)].map((m) => m[1]));
@@ -234,4 +241,4 @@ function groupTasks(mrs) {
   });
 }
 
-module.exports = { STAGES, FLOWS, mrStage, planToward, groupTasks, taskAndEpic, parseCitations, urlProject, isEpicUrl, productionTag, mrInProduction, cherryOrigins };
+module.exports = { STAGES, FLOWS, mrStage, planToward, groupTasks, taskAndEpic, parseCitations, urlProject, isEpicUrl, productionTag, mrInProduction, cherryOrigins, ctxFor };

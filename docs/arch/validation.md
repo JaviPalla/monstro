@@ -7,8 +7,16 @@ IPC `validation:board` / `validation:act` (`src/ipc/validation.js`).
 ## Qué entra
 
 MRs **abiertas hacia `development`** (draft y no draft) de `config.repos`. Fuera las que van a `rb/*`.
-Coste: 1 GraphQL por repo (MRs + `approved` + jobs del head pipeline, `retried: false`) + 2 REST por MR
-(`closes_issues`, `related_issues`: GraphQL no los expone). ~20 s con ~60 MRs; sin auto-refresh.
+Coste: 1 GraphQL por repo (MRs + `approved` + jobs del head pipeline, `retried: false`) + 1 REST por MR
+(`related_issues`: GraphQL no lo expone en MergeRequest, solo al revés desde Issue). Sin auto-refresh.
+
+**Caché en disco** (`userData/validation-cache.json`, se reescribe en cada carga solo con lo usado): issues por
+MR (válidos mientras no cambie su `updatedAt`), commits de las mergeadas, tag de prod ya encontrada, `prodContext`
+por `repo|sha desplegado` y el último tablero. Al entrar se pinta ese tablero al instante (MRs con `stale: true`:
+**sin acciones**, sus jobs pueden ser de un pipeline anterior) y se revalida. Medido con 100 MRs y GitLab
+cargado: en frío ~230 peticiones / ~45 s; con caché ~60 / ~14 s, primera foto real a ~3 s.
+Lo mergeado DESPUÉS de cachear un `prodContext` no está en su `missing` → `rules.ctxFor` lo trata como no
+desplegado (salvo cherry-pick / rebaseado).
 
 **GOTCHA**: en GitLab 18.6 `Pipeline` no tiene `webUrl` (es `path`) y los jobs dan `webPath`: se cuelgan del
 origen de la URL de la MR.
