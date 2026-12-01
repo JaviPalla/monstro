@@ -84,7 +84,7 @@ async function refresh() {
 
 /** Refresca el detalle abierto en cada poll, sin pisar nada si estás escribiendo. */
 async function refreshOpenDetailSilently() {
-  if (!state.selected || !state.detailPR || state.view !== "prs") return;
+  if (!state.selected || !state.detailPR || state.view !== "prs" || document.hidden) return;
   const typing = ["TEXTAREA", "INPUT"].includes(document.activeElement?.tagName) ||
     detailContent.querySelector(".inline-composer-row");
   if (typing) return;
@@ -103,10 +103,24 @@ async function refreshOpenDetailSilently() {
   }
 }
 
+// Oculta (minimizada, otro escritorio) va 5 veces más lenta en vez de parar: los avisos siguen llegando,
+// pero sin martillear GitLab mientras nadie mira. Al volver a verla, refresco inmediato.
+const POLL_HIDDEN_EVERY = 5;
+let pollTicks = 0;
+
 function schedulePoll() {
   clearInterval(state.pollTimer);
-  state.pollTimer = setInterval(refresh, (state.config?.pollSeconds || 60) * 1000);
+  state.pollTimer = setInterval(() => {
+    if (document.hidden && ++pollTicks % POLL_HIDDEN_EVERY) return;
+    refresh();
+  }, (state.config?.pollSeconds || 60) * 1000);
 }
+
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return void (hiddenAt = Date.now());
+  if (state.pollTimer && Date.now() - hiddenAt > (state.config?.pollSeconds || 60) * 1000) refresh();
+});
 
 /* ============ ajustes ============ */
 

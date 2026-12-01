@@ -158,9 +158,8 @@ function renderValidation() {
   const errors = v.errors.map((e) => `<div class="val-error">${icon("triangle-alert")}${esc(e.repo ? `${e.repo}: ${e.error}` : e.error)}</div>`).join("");
   const nMrs = cards.reduce((n, c) => n + c.mrs.length, 0);
   const p = v.progress;
-  const linking = v.loading && p?.total
-    ? `<span class="val-progress">${icon("loader-circle", "spin")}${t("Enlazando tareas {l}/{n}", { l: p.loaded, n: p.total })}</span>`
-    : "";
+  const linkingText = p?.total && p.loaded < p.total ? t("Enlazando tareas {l}/{n}", { l: p.loaded, n: p.total }) : t("Actualizando…");
+  const linking = v.loading ? `<span class="val-progress">${icon("loader-circle", "spin")}${linkingText}</span>` : "";
   // Repintar entero resetea el scroll de cada columna: se guarda y se repone (llegan parciales cada ~0,7 s).
   const scrolls = [...list.querySelectorAll(".val-col-body")].map((el) => el.scrollTop);
   const dock = v.mode === "dock" && valSelectedCard();
@@ -241,8 +240,16 @@ function closeValModal() {
 }
 
 // Confirmación: lista de acciones (marcadas, desmarcables) y de MRs que no pueden llegar (por qué).
+// Una MR del último tablero guardado (aún sin revalidar) no admite acciones: sus jobs pueden ser de un
+// pipeline anterior y el ▶ lanzaría el que no es.
+function valStale(mrs) {
+  if (!mrs.some((m) => m.stale)) return false;
+  toast(t("Aún actualizando el tablero: espera un momento"), "");
+  return true;
+}
+
 function confirmValidationMove(card, target) {
-  if (!card) return;
+  if (!card || valStale(card.mrs)) return;
   const items = [];
   const blocked = [];
   for (const m of card.mrs) {
@@ -299,7 +306,7 @@ function confirmValidationMove(card, target) {
 
 function confirmValidationMerge(card) {
   const ready = (card?.mrs || []).filter((m) => m.stage === "tested");
-  if (!ready.length) return;
+  if (!ready.length || valStale(ready)) return;
   $("#modal-root").innerHTML = `
     <div class="modal-backdrop" id="modal-backdrop">
       <div class="modal val-modal">

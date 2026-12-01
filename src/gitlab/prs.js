@@ -3,7 +3,7 @@
 // merge requests mapeados a forma de PR: listado, detalle, merge, rebase, diffs, comentarios, revisiones, ramas, cherry-pick.
 // Parte de la implementación del proveedor GitLab — ver src/gitlab.js para la interfaz pública.
 
-const { api, apiAll, decodeId, encodeId, mapPipeline, mapUser, mdToSafeHtml, proj } = require("./core");
+const { api, apiAll, decodeId, encodeId, graphql, mapPipeline, mapUser, mdToSafeHtml, proj, settings } = require("./core");
 
 function mapState(mrState) {
   if (mrState === "merged") return "MERGED";
@@ -129,15 +129,29 @@ async function listPRs(repoFullName, states) {
     `/projects/${proj(repoFullName)}/merge_requests?state=${glState}&order_by=updated_at&per_page=50`,
   );
   // Enriquecemos solo las abiertas con approvals (facepile + decisión de review).
-  if (glState === "opened") {
-    const approvals = await Promise.all(
-      mrs.map((mr) =>
-        api("GET", `/projects/${proj(repoFullName)}/merge_requests/${mr.iid}/approvals`).catch(() => null),
-      ),
-    );
-    return mrs.map((mr, i) => mapMr(mr, approvals[i]));
+  if (glState === "opened" && mrs.length) {
+    const approvals = await approvalsByIid(repoFullName, mrs.map((mr) => String(mr.iid))).catch(() => new Map());
+    return mrs.map((mr) => mapMr(mr, approvals.get(String(mr.iid)) || null));
   }
   return mrs.map((mr) => mapMr(mr));
+}
+
+// Approvals de todas las MRs en UNA query GraphQL por proyecto. Antes era un GET /approvals por MR en cada
+// poll: con 8 repos y ~95 MRs abiertas, ~100 peticiones/min solo para la lista (12k en 2 h).
+// Devuelve la forma REST que consume mapReviews ({ approved, approved_by: [{ user }] }).
+async function approvalsByIid(repoFullName, iids) {
+  const data = await graphql(
+    `query($path: ID!, $iids: [String!]) {
+      project(fullPath: $path) { mergeRequests(iids: $iids, first: 100) { nodes { iid approved approvedBy { nodes { username avatarUrl } } } } }
+    }`,
+    { path: repoFullName, iids },
+  );
+  const { base } = settings();
+  const absolute = (url) => (url?.startsWith("/") ? `${base}${url}` : url);
+  return new Map((data.project?.mergeRequests?.nodes || []).map((n) => [n.iid, {
+    approved: n.approved,
+    approved_by: n.approvedBy.nodes.map((u) => ({ user: { username: u.username, avatar_url: absolute(u.avatarUrl) } })),
+  }]));
 }
 
 async function searchPRs(repoFullNames, states) {
@@ -154,8 +168,20 @@ async function mrForBranch(repoFullName, branch) {
   return mr ? { iid: mr.iid, url: mr.web_url, state: mapState(mr.state) } : null;
 }
 
+// prDetail y prConversation se piden juntos (abrir el detalle y cada poll) y los dos necesitan la MR: la
+// misma petición en vuelo se comparte en vez de pedirla dos veces. Solo 2 s, no es una caché.
+const mrInFlight = new Map();
+function mrOnce(repoFullName, number) {
+  const key = `${repoFullName}!${number}`;
+  if (!mrInFlight.has(key)) {
+    mrInFlight.set(key, api("GET", `/projects/${proj(repoFullName)}/merge_requests/${number}`));
+    setTimeout(() => mrInFlight.delete(key), 2000);
+  }
+  return mrInFlight.get(key);
+}
+
 async function prDetail(repoFullName, number) {
-  const mr = await api("GET", `/projects/${proj(repoFullName)}/merge_requests/${number}`);
+  const mr = await mrOnce(repoFullName, number);
   const approvals = await api(
     "GET",
     `/projects/${proj(repoFullName)}/merge_requests/${number}/approvals`,
@@ -238,7 +264,7 @@ async function prFiles(repoFullName, number) {
 }
 
 async function prConversation(repoFullName, number) {
-  const mr = await api("GET", `/projects/${proj(repoFullName)}/merge_requests/${number}`);
+  const mr = await mrOnce(repoFullName, number);
   const [discussions, draftNotes] = await Promise.all([
     apiAll(`/projects/${proj(repoFullName)}/merge_requests/${number}/discussions`),
     // Borradores de review (draft notes, p. ej. los de la skill mr-review-gitlab): solo los ve el dueño

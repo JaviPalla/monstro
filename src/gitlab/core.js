@@ -233,7 +233,7 @@ async function inlineGitlabImages(html, host) {
   const urls = [...new Set([...html.matchAll(/<img src="([^"]+)"/g)].map((m) => unescapeHtml(m[1])))]
     .filter((u) => { try { return new URL(u).host === host; } catch { return false; } });
   if (!urls.length) return html;
-  const dataUris = await mapLimit(urls, 4, (u) => fetchAvatarDataUri(u));
+  const dataUris = await mapLimit(urls, 4, (u) => cachedImage(u));
   const byUrl = new Map(urls.map((u, i) => [u, dataUris[i]]));
   // El resto del tag (alt, width/height, loading) se conserva tal cual; solo cambia el src.
   return html.replace(/<img src="([^"]+)"([^>]*)>/g, (full, rawUrl, rest) => {
@@ -244,6 +244,18 @@ async function inlineGitlabImages(html, host) {
     const alt = /alt="([^"]*)"/.exec(rest)?.[1];
     return `<a href="${rawUrl}" target="_blank" rel="noopener noreferrer">${alt || "imagen"}</a>`;
   });
+}
+
+// Los /uploads/ llevan un hash en la ruta (no cambian): sin caché, el refresco del detalle abierto los
+// volvía a descargar en cada poll. Los fallos no se cachean. ponytail: se vacía entera al pasar de 200.
+const imageCache = new Map();
+async function cachedImage(url) {
+  if (imageCache.has(url)) return imageCache.get(url);
+  const dataUri = await fetchAvatarDataUri(url);
+  if (!dataUri) return null;
+  if (imageCache.size >= 200) imageCache.clear();
+  imageCache.set(url, dataUri);
+  return dataUri;
 }
 
 async function mdToSafeHtml(body, repoFullName) {

@@ -223,7 +223,7 @@ function wireValDetail() {
 function confirmValidationProd(key) {
   const m = valAllMrs().find((x) => x.key === key);
   const a = m?.prodPlan?.actions[0];
-  if (!a) return;
+  if (!a || valStale([m])) return;
   const publish = a.job === "publicar-tag-produccion";
   const others = valAllMrs().filter(
     (o) => o.merged && o.repo === m.repo && o.key !== m.key && (publish ? !o.prod.tag && o.mergedAt < m.mergedAt : o.prod.tag === m.prod.tag),

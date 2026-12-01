@@ -1186,6 +1186,8 @@ Object.assign(I18N_EN, {
   "Hecho": "Done",
   "{ok} de {n} acciones hechas": "{ok} of {n} actions done",
   "Enlazando tareas {l}/{n}": "Linking tasks {l}/{n}",
+  "Aún actualizando el tablero: espera un momento": "Still refreshing the board: wait a moment",
+  "Actualizando…": "Refreshing…",
   "Sin producción": "Not in production",
   "Mergeada · falta tag o desplegar en prod": "Merged · needs a tag or a prod deploy",
   "falta prod MX": "MX prod pending",
