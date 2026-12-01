@@ -5,7 +5,7 @@
 // Coste: 3 llamadas de issues + ⌈MRs/100⌉ de MRs a nivel de grupo, 1 por epic (related_merge_requests) y,
 // por tarjeta, el pipeline de la epic y el detalle + jobs de cada MR. Sin auto-refresco.
 
-const { api, apiAll, mapLimit, resolveToken, settings } = require("./core");
+const { api, apiAll, glFetch, mapLimit, resolveToken, settings } = require("./core");
 const { isEpicUrl, milestonesGroup } = require("./issues");
 const rules = require("../pruebas-rules");
 
@@ -68,11 +68,11 @@ async function relatedOf(epicIid) {
 async function jobTrace(projectId, jobId) {
   const { token } = resolveToken();
   if (!token) throw new Error("NO_TOKEN");
-  const res = await fetch(`${settings().apiBase}/projects/${projectId}/jobs/${jobId}/trace`, {
+  const { res, body } = await glFetch(`${settings().apiBase}/projects/${projectId}/jobs/${jobId}/trace`, {
     headers: { "PRIVATE-TOKEN": token, "User-Agent": "monstro-app" },
-  });
+  }, (r) => r.text());
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return (await res.text()).slice(-200000);
+  return body.slice(-200000);
 }
 
 async function pipelineJobs(projectId, pipelineId) {
