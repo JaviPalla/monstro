@@ -53,18 +53,39 @@ function invalidateTokenCache() {
   cachedTokenSource = null;
 }
 
+// Tope de peticiones simultáneas a GitLab de TODA la app (lista, detalle, Validación, Entornos…). Un N+1
+// con Promise.all llegó a abrir 85 conexiones de golpe y a encolar el Puma del servidor (2 vCPU) para
+// todo el equipo (2026-12-01). Con el tope, un fallo así solo hace lenta a esta app, no a GitLab.
+// El hueco se suelta al LEER el cuerpo (`read`), no al llegar las cabeceras: si no, la conexión
+// seguiría abierta y el tope no limitaría nada. El timeout evita que una petición colgada lo bloquee.
+const MAX_IN_FLIGHT = 6;
+const REQUEST_TIMEOUT_MS = 60000;
+let inFlight = 0;
+const waiting = [];
+async function glFetch(url, options, read) {
+  if (inFlight < MAX_IN_FLIGHT) inFlight++;
+  else await new Promise((resolve) => waiting.push(resolve)); // el que suelta nos pasa su hueco
+  try {
+    const res = await fetch(url, { ...options, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    return { res, body: await read(res) };
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else inFlight--;
+  }
+}
+
 async function api(method, path, body) {
   const { token } = resolveToken();
   if (!token) throw new Error("NO_TOKEN");
   const { apiBase } = settings();
   const headers = { "PRIVATE-TOKEN": token, "User-Agent": "monstro-app" };
   if (body) headers["Content-Type"] = "application/json";
-  const res = await fetch(`${apiBase}${path}`, {
+  const { res, body: text } = await glFetch(`${apiBase}${path}`, {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
+  }, (r) => r.text());
   const json = text ? JSON.parse(text) : {};
   if (!res.ok) throw new Error(json.message || json.error || `HTTP ${res.status}`);
   return json;
@@ -347,11 +368,10 @@ async function fetchAvatarDataUri(url) {
     // instancias) no aceptan PRIVATE-TOKEN y redirigen a /users/sign_in, que responde 200
     // text/html — sin comprobar el content-type esto devolvía la página de login disfrazada
     // de imagen (un <img> con esos bytes no se pinta: icono roto, aunque res.ok sea true).
-    const res = await fetch(url, { headers: { "PRIVATE-TOKEN": token, "User-Agent": "monstro-app" } });
-    const type = res.headers.get("content-type") || "";
-    if (!res.ok || !type.startsWith("image/")) return null;
-    const buf = Buffer.from(await res.arrayBuffer());
-    return `data:${type};base64,${buf.toString("base64")}`;
+    const { res, body } = await glFetch(url, { headers: { "PRIVATE-TOKEN": token, "User-Agent": "monstro-app" } }, (r) =>
+      r.ok && (r.headers.get("content-type") || "").startsWith("image/") ? r.arrayBuffer() : null);
+    if (!body) return null;
+    return `data:${res.headers.get("content-type")};base64,${Buffer.from(body).toString("base64")}`;
   } catch {
     return null;
   }
@@ -365,12 +385,11 @@ async function graphql(query, variables) {
   const { token } = resolveToken();
   if (!token) throw new Error("NO_TOKEN");
   const { base } = settings();
-  const res = await fetch(`${base}/api/graphql`, {
+  const { res, body: json } = await glFetch(`${base}/api/graphql`, {
     method: "POST",
     headers: { "PRIVATE-TOKEN": token, "User-Agent": "monstro-app", "Content-Type": "application/json" },
     body: JSON.stringify({ query, variables }),
-  });
-  const json = await res.json();
+  }, (r) => r.json());
   if (!res.ok || json.errors) throw new Error(json.errors?.[0]?.message || `GraphQL HTTP ${res.status}`);
   return json.data;
 }
@@ -388,6 +407,7 @@ module.exports = {
   encodeId,
   escapeHtml,
   fetchAvatarDataUri,
+  glFetch,
   graphql,
   invalidateTokenCache,
   mapLimit,
