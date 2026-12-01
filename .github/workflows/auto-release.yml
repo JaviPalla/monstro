@@ -22,7 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.calc.outputs.tag }}
-      release: ${{ steps.calc.outputs.release }}
+      # Solo si el push del bump entró: si main se movió mientras corría, publica el run de ese push.
+      release: ${{ steps.bump.outputs.pushed }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,6 +76,7 @@ jobs:
         run: npm run test:nodeps
 
       - name: Bump + tag
+        id: bump
         if: steps.calc.outputs.release == 'true'
         shell: bash
         run: |
@@ -90,11 +92,20 @@ jobs:
           # tag): la versión actual se lee del tag, pero se persiste en package.json. El commit es
           # opcional; el tag y el push son lo único imprescindible.
           git commit -am "chore(release): ${{ steps.calc.outputs.tag }} [skip ci]" || echo "package.json ya estaba en esta versión: solo etiquetamos."
-          # Tag ANOTADO a propósito: `--follow-tags` solo empuja tags anotados. Con uno
-          # lightweight el tag se quedaría en el runner y release.yml haría checkout de una ref
-          # inexistente (git fetch → exit 1). Anotado = viaja con el push.
+          # Tag anotado (con autor y fecha); se empuja por nombre junto a main en el mismo push.
           git tag -a "${{ steps.calc.outputs.tag }}" -m "${{ steps.calc.outputs.tag }}"
-          git push origin HEAD:main --follow-tags
+          # --atomic: o entran el commit Y el tag, o ninguno. Sin él, si alguien mergeaba a main mientras
+          # corría este job, el push de main se rechazaba pero el tag sí subía, huérfano y sin publicar
+          # (v0.28.2, 2026-12-01). Rechazado no es un error: el run de ese otro push calcula desde el
+          # mismo último tag, así que su release ya incluye estos commits.
+          if git push --atomic origin HEAD:main "${{ steps.calc.outputs.tag }}"; then
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$GITHUB_SHA" ]]; then
+            echo "::error::push rechazado sin que main se moviera (¿permisos?)."; exit 1
+          else
+            echo "::warning::main se movió mientras corría: no se publica; lo hará el run del push más reciente, con estos commits incluidos."
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+          fi
 
   # Construye e implementa reutilizando release.yml: una sola definición del build.
   publish:
