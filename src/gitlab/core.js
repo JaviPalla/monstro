@@ -268,12 +268,12 @@ async function inlineGitlabImages(html, host) {
 }
 
 // Los /uploads/ llevan un hash en la ruta (no cambian): sin caché, el refresco del detalle abierto los
-// volvía a descargar en cada poll. Los fallos no se cachean. ponytail: se vacía entera al pasar de 200.
+// volvía a descargar en cada poll. Los fallos también se cachean (null): una imagen que da 401/404 lo
+// seguirá dando, y repedirla en cada poll era un 4xx por minuto. ponytail: se vacía entera al pasar de 200.
 const imageCache = new Map();
 async function cachedImage(url) {
   if (imageCache.has(url)) return imageCache.get(url);
   const dataUri = await fetchAvatarDataUri(url);
-  if (!dataUri) return null;
   if (imageCache.size >= 200) imageCache.clear();
   imageCache.set(url, dataUri);
   return dataUri;

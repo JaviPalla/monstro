@@ -4,7 +4,7 @@
 // Parte de la implementación del proveedor GitLab — ver src/gitlab.js para la interfaz pública.
 
 const config = require("../config");
-const { api, apiAll, chunk, fetchAvatarDataUri, graphql, mapLimit, mapUser, mdToSafeHtml, proj, viewer } = require("./core");
+const { api, apiAll, chunk, fetchAvatarDataUri, graphql, mapLimit, mapUser, mdToSafeHtml, proj, settings, viewer } = require("./core");
 
 function milestonesGroup() {
   const cfg = config.load();
@@ -310,7 +310,9 @@ async function groupProjects() {
       path: p.path_with_namespace,
       name: p.name,
       archived: Boolean(p.archived),
-      icon: p.avatar_url ? await fetchAvatarDataUri(p.avatar_url) : null,
+      // Por la API, no por p.avatar_url: /uploads/-/system/project/avatar no acepta PRIVATE-TOKEN y
+      // daba un 401 por proyecto en cada arranque (25 por carga; sistemas los contó como errores).
+      icon: p.avatar_url ? await fetchAvatarDataUri(`${settings().apiBase}/projects/${p.id}/avatar`) : null,
     })),
   );
 }
