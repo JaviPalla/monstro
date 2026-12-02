@@ -5,7 +5,16 @@
  * fallo (red o cuerpo ilegible) también lo suelta. `node scripts/test-gitlab-concurrency.js`
  */
 const assert = require("assert");
+const Module = require("module");
+
+// core.js arrastra config.js → electron, que no está en el CI (test:nodeps corre sin `npm ci`).
+const realLoad = Module._load;
+Module._load = function (request, parent, isMain) {
+  if (request === "electron") return { app: { getPath: () => require("os").tmpdir() } };
+  return realLoad.call(this, request, parent, isMain);
+};
 const { glFetch } = require("../src/gitlab/core");
+Module._load = realLoad;
 
 let open = 0;
 let peak = 0;
